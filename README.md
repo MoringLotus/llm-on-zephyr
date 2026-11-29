@@ -2,8 +2,8 @@
 
 <h1>llm-on-zephyr</h1>
 
-<p><strong>Out-of-tree Zephyr RTOS ARM64 SMP inference engine for Qwen3-0.6B (Q8_0)</strong><br/>
-Hand-tuned AArch64 <code>NEON SDOT</code> &amp; <code>SME2 SMOPA</code> kernels · Zero upstream Zephyr modifications</p>
+<p><strong>LLM on Zephyr</strong><br/>
+Qwen3-0.6B (Q8_0) on ARM64 SMP with hand-tuned <code>NEON SDOT</code> &amp; <code>SME2 SMOPA</code> kernels</p>
 
 <p>
   <img src="https://img.shields.io/badge/Zephyr_RTOS-v4.5.0--rc2-7829D2?style=flat-square&logo=zephyr&logoColor=white" alt="Zephyr RTOS" />
