@@ -24,7 +24,8 @@ ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07]*\x07|\x1b[()][A-Za-z
 
 def strip_ansi(text):
     text = ANSI_RE.sub("", text)
-    return text.replace("\r", "")
+    text = re.sub(r"\x1b\[?[0-9;?]*", "", text)
+    return text.replace("\r", "").replace("\x1b", "")
 
 
 def read_until_prompt(fd, marker_bytes, timeout_s=45.0):
@@ -117,7 +118,7 @@ def capture_zephyr():
 
     for label, prompt in PROMPTS:
         time.sleep(0.25)
-        cmd_str = f"llm chat {prompt}"
+        cmd_str = f'llm chat "{prompt}"'
         write_paced(master_fd, (cmd_str + "\n").encode("utf-8"))
         events, raw = read_until_prompt(master_fd, b"llm-zephyr:~$ ", timeout_s=35.0)
         clean = strip_ansi(raw)
@@ -159,7 +160,7 @@ def capture_llama_hvf():
 
     llama_cmd = (
         "/opt/llama/llama-cli -m /opt/models/Qwen3-0.6B-Q8_0.gguf "
-        "-ngl 0 -t 4 --temp 0 -n 64 -rea off --simple-io --no-display-prompt"
+        "-ngl 0 -t 4 --temp 0 --top-k 1 --repeat-penalty 1.0 -n 128 -rea off --simple-io --no-display-prompt"
     )
     os.write(master_fd, (llama_cmd + "\n").encode("utf-8"))
     boot_events, boot_txt = read_until_prompt(master_fd, b"\n> ", timeout_s=40.0)
@@ -294,7 +295,7 @@ def clean_round_chunk(chunk_txt, side, item):
     if item["idx"] == 0:
         if side == "z":
             chunk_txt = chunk_txt.replace("llm start\nllm start", "llm start")
-            chunk_txt = re.sub(r"\n?llm-zephyr:~\$\s*$", "", chunk_txt)
+            chunk_txt = re.sub(r"\n?llm-zephyr:~\$[^\n]*$", "", chunk_txt)
         else:
             lines = chunk_txt.split("\n")
             filtered = []
@@ -306,7 +307,7 @@ def clean_round_chunk(chunk_txt, side, item):
                 filtered.append(ln)
             chunk_txt = "\n".join(filtered)
             chunk_txt = re.sub(r"\n{3,}", "\n\n", chunk_txt)
-            chunk_txt = re.sub(r"\n>\s*$", "", chunk_txt)
+            chunk_txt = re.sub(r"\n>[^\n]*$", "", chunk_txt)
     else:
         cmd = item[f"{side}_cmd"]
         if chunk_txt.startswith(cmd):
@@ -316,9 +317,9 @@ def clean_round_chunk(chunk_txt, side, item):
             if cmd in lines_c[0]:
                 chunk_txt = lines_c[1] if len(lines_c) > 1 else ""
         if side == "z":
-            chunk_txt = re.sub(r"\n?llm-zephyr:~\$\s*$", "", chunk_txt)
+            chunk_txt = re.sub(r"\n?llm-zephyr:~\$[^\n]*$", "", chunk_txt)
         else:
-            chunk_txt = re.sub(r"\n>\s*$", "", chunk_txt)
+            chunk_txt = re.sub(r"\n>[^\n]*$", "", chunk_txt)
     return chunk_txt.strip("\n")
 
 
@@ -354,10 +355,10 @@ def render_video(z_rounds, l_rounds):
     W, H, FPS = 1920, 1080, 30
     font_hdr = ImageFont.truetype("/System/Library/Fonts/Menlo.ttc", 18)
     font_badge = ImageFont.truetype("/System/Library/Fonts/Menlo.ttc", 17)
-    font_mono = ImageFont.truetype("/System/Library/Fonts/Menlo.ttc", 19)
-    font_cjk = ImageFont.truetype("/System/Library/Fonts/STHeiti Medium.ttc", 19)
-    char_w = 11.45
-    line_h = 27
+    font_mono = ImageFont.truetype("/System/Library/Fonts/Menlo.ttc", 18)
+    font_cjk = ImageFont.truetype("/System/Library/Fonts/STHeiti Medium.ttc", 18)
+    char_w = 10.85
+    line_h = 25
 
     timeline, total_dur = build_timeline(z_rounds, l_rounds)
     n_frames = int(total_dur * FPS)
@@ -463,16 +464,25 @@ def render_video(z_rounds, l_rounds):
             ty = pane_y + title_h + 16
             for ln in vis:
                 if is_logo_line(ln):
-                    col = accent
-                elif ln.startswith("llm-zephyr:~$") or ln.startswith("linux-hvf:~#") or ln.startswith("> "):
-                    col = (103, 182, 255)
+                    draw_mixed_line(draw, px + 20, ty, ln, font_mono, font_cjk, accent, char_w)
+                elif ln.startswith("llm-zephyr:~$ llm chat \""):
+                    prefix = "llm-zephyr:~$ llm chat "
+                    rest = ln[len(prefix) :]
+                    draw_mixed_line(draw, px + 20, ty, prefix, font_mono, font_cjk, (103, 182, 255), char_w)
+                    draw_mixed_line(draw, px + 20 + len(prefix) * char_w, ty, rest, font_mono, font_cjk, (255, 226, 138), char_w)
+                elif ln.startswith("> "):
+                    prefix = "> "
+                    rest = ln[len(prefix) :]
+                    draw_mixed_line(draw, px + 20, ty, prefix, font_mono, font_cjk, (103, 182, 255), char_w)
+                    draw_mixed_line(draw, px + 20 + len(prefix) * char_w, ty, rest, font_mono, font_cjk, (255, 226, 138), char_w)
+                elif ln.startswith("llm-zephyr:~$") or ln.startswith("linux-hvf:~#"):
+                    draw_mixed_line(draw, px + 20, ty, ln, font_mono, font_cjk, (103, 182, 255), char_w)
                 elif ln.startswith("[ Prompt:"):
-                    col = accent
+                    draw_mixed_line(draw, px + 20, ty, ln, font_mono, font_cjk, accent, char_w)
                 elif ln.startswith(("os      :", "model   :", "ready   :", "commands:", "build ", "model ", "ftype ", "modalities ")):
-                    col = (152, 160, 174)
+                    draw_mixed_line(draw, px + 20, ty, ln, font_mono, font_cjk, (152, 160, 174), char_w)
                 else:
-                    col = (236, 240, 246)
-                draw_mixed_line(draw, px + 20, ty, ln, font_mono, font_cjk, col, char_w)
+                    draw_mixed_line(draw, px + 20, ty, ln, font_mono, font_cjk, (236, 240, 246), char_w)
                 ty += line_h
 
         if fidx == boot_frame_idx:

@@ -8,7 +8,7 @@
 #include "llm_engine.h"
 
 static bool g_think_mode = false;
-static uint32_t g_max_gen = 64;
+static uint32_t g_max_gen = 128;
 static float g_temp = 0.0f;
 static uint64_t g_rng = 42ULL;
 
@@ -384,14 +384,36 @@ static int cmd_think(const struct shell *sh, size_t argc, char **argv)
 	return 0;
 }
 
+static const char *extract_prompt_arg(char *arg)
+{
+	while (*arg == ' ' || *arg == '\t') {
+		arg++;
+	}
+	size_t len = strlen(arg);
+	while (len > 0 && (arg[len - 1] == ' ' || arg[len - 1] == '\t')) {
+		arg[--len] = '\0';
+	}
+	if (len >= 2 && ((arg[0] == '"' && arg[len - 1] == '"') ||
+			 (arg[0] == '\'' && arg[len - 1] == '\''))) {
+		arg[len - 1] = '\0';
+		arg++;
+	}
+	return arg;
+}
+
 static int cmd_prompt(const struct shell *sh, size_t argc, char **argv)
 {
 	ARG_UNUSED(sh);
 	if (argc < 2 || argv[1][0] == '\0') {
-		printf("Usage: llm prompt <text>\n");
+		printf("Usage: llm prompt \"<text>\"\n");
 		return -EINVAL;
 	}
-	run_generation(argv[1], g_max_gen, false, g_think_mode, true, false, true);
+	const char *text = extract_prompt_arg(argv[1]);
+	if (text[0] == '\0') {
+		printf("Usage: llm prompt \"<text>\"\n");
+		return -EINVAL;
+	}
+	run_generation(text, g_max_gen, false, g_think_mode, true, false, true);
 	return 0;
 }
 
@@ -399,10 +421,15 @@ static int cmd_chat(const struct shell *sh, size_t argc, char **argv)
 {
 	ARG_UNUSED(sh);
 	if (argc < 2 || argv[1][0] == '\0') {
-		printf("Usage: llm chat <text>\n");
+		printf("Usage: llm chat \"<text>\"\n");
 		return -EINVAL;
 	}
-	run_generation(argv[1], g_max_gen, false, g_think_mode, false, false, true);
+	const char *text = extract_prompt_arg(argv[1]);
+	if (text[0] == '\0') {
+		printf("Usage: llm chat \"<text>\"\n");
+		return -EINVAL;
+	}
+	run_generation(text, g_max_gen, false, g_think_mode, false, false, true);
 	return 0;
 }
 
@@ -530,6 +557,6 @@ int main(void)
 		sys_poweroff();
 	}
 
-	printf("commands: llm start | llm chat <text> | llm clear\n\n");
+	printf("commands: llm start | llm chat \"<text>\" | llm clear\n\n");
 	return 0;
 }

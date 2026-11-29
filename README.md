@@ -50,12 +50,12 @@ Measured with a 2.5 s cool-down interval before each run and matching host `vm.l
 
 | Turn | Zephyr RTOS HVF (4 vCPU) | Debian Linux `llama-cli` HVF (4 vCPU) | Speedup |
 |---|---:|---:|---:|
-| Model Load | 0.35 s (incl. QEMU + 2 ms boot + 70.7 ms load) | 1.29 s (excl. Linux boot) | 3.7x |
-| Turn 1 (English, 3 sentences) | **198.1 t/s** (0.34 s) | 117.1 t/s (0.58 s) | **1.69x** |
-| Turn 2 (Multi-turn set `42`) | **246.9 t/s** (0.07 s) | 134.4 t/s (0.15 s) | **1.84x** |
-| Turn 3 (Multi-turn recall `42`) | **248.2 t/s** (0.09 s) | 162.4 t/s (0.10 s) | **1.53x** |
-| Turn 4 (Chinese RTOS explanation) | **241.1 t/s** (0.17 s) | 145.4 t/s (0.35 s) | **1.66x** |
-| **4-Turn Avg Decode** | **233.6 t/s** | **139.8 t/s** | **1.67x (+67.1%)** |
+| Model Load | 0.34 s (incl. QEMU + 2.24 ms boot + 68.4 ms load) | 1.28 s (excl. Linux boot) | 3.8x |
+| Turn 1 (English, 3 sentences) | **191.5 t/s** (0.33 s) | 129.4 t/s (0.57 s) | **1.48x** |
+| Turn 2 (Multi-turn set `42`) | **249.9 t/s** (0.07 s) | 160.8 t/s (0.15 s) | **1.55x** |
+| Turn 3 (Multi-turn recall `42`) | **244.7 t/s** (0.08 s) | 152.6 t/s (0.11 s) | **1.60x** |
+| Turn 4 (Chinese RTOS explanation) | **218.6 t/s** (0.17 s) | 141.5 t/s (0.39 s) | **1.54x** |
+| **4-Turn Avg Decode** | **226.2 t/s** | **146.1 t/s** | **1.55x (+54.8%)** |
 
 See [demo_zephyr_vs_llama_4core.mp4](demo_zephyr_vs_llama_4core.mp4) for the real-time 1.0x side-by-side terminal recording.
 
@@ -99,9 +99,9 @@ Inside Zephyr Shell:
 
 ```text
 llm-zephyr:~$ llm start
-llm-zephyr:~$ llm chat Explain how a CPU cache works in 3 concise sentences.
-llm-zephyr:~$ llm chat My favorite number is 42. Reply with OK.
-llm-zephyr:~$ llm chat What is my favorite number?
+llm-zephyr:~$ llm chat "Explain how a CPU cache works in 3 concise sentences."
+llm-zephyr:~$ llm chat "My favorite number is 42. Reply with OK."
+llm-zephyr:~$ llm chat "What is my favorite number?"
 llm-zephyr:~$ llm clear
 ```
 
