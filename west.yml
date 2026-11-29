@@ -1,6 +1,6 @@
 manifest:
   self:
-    path: llm-asm-zephyr-arm64
+    path: llm-on-zephyr
 
   remotes:
     - name: zephyrproject-rtos

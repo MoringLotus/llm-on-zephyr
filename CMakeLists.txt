@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.20.0)
 find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})
-project(llm_asm_zephyr_arm64)
+project(llm_on_zephyr)
 
 target_sources(app PRIVATE
   src/hvf_boot.c

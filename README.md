@@ -1,8 +1,6 @@
-# llm-asm-zephyr-arm64
+# llm-on-zephyr
 
 Out-of-tree Zephyr RTOS ARM64 SMP application running **Qwen3-0.6B (Q8_0)** inference with hand-tuned AArch64 **NEON `SDOT`** and **SME2 `SMOPA`** kernels, interactive Zephyr Shell chat, and zero modifications to upstream Zephyr.
-
-Inspired by [`alesha-pro/llm.asm`](https://github.com/alesha-pro/llm.asm), ported and engineered for ARM64 Zephyr RTOS under QEMU macOS HVF (and portable to bare-metal AArch64 SoCs).
 
 ## Architecture
 
@@ -64,7 +62,7 @@ See [demo_zephyr_vs_llama_4core.mp4](demo_zephyr_vs_llama_4core.mp4) for the rea
 ### 1. Initialize Workspace with `west`
 
 ```bash
-west init -m https://github.com/zevorn/llm-asm-zephyr-arm64 --mr main zephyr-llm-ws
+west init -m https://github.com/zevorn/llm-on-zephyr --mr main zephyr-llm-ws
 cd zephyr-llm-ws
 west update
 ```
@@ -78,21 +76,21 @@ Export `Qwen/Qwen3-0.6B` to `.asmbin` v2 using [`alesha-pro/llm.asm`](https://gi
 Interactive 4-core Zephyr Shell:
 
 ```bash
-west build -s llm-asm-zephyr-arm64 -b qemu_cortex_a53/qemu_cortex_a53/smp -d build-4t -- \
+west build -s llm-on-zephyr -b qemu_cortex_a53/qemu_cortex_a53/smp -d build-4t -- \
   -DCONFIG_MP_MAX_NUM_CPUS=4 -DCONFIG_LLM_AUTO_BENCH=n
 ```
 
 Automated parity + `pp34`/`tg64` sweep + per-stage profiler:
 
 ```bash
-west build -s llm-asm-zephyr-arm64 -b qemu_cortex_a53/qemu_cortex_a53/smp -d build-4t-bench -- \
+west build -s llm-on-zephyr -b qemu_cortex_a53/qemu_cortex_a53/smp -d build-4t-bench -- \
   -DCONFIG_MP_MAX_NUM_CPUS=4 -DCONFIG_LLM_AUTO_BENCH=y
 ```
 
 ### 4. Run on macOS QEMU ARM64 HVF
 
 ```bash
-./llm-asm-zephyr-arm64/scripts/run_hvf.sh build-4t/zephyr/zephyr.elf 4 models/qwen3-0.6b-q8_0.asmbin
+./llm-on-zephyr/scripts/run_hvf.sh build-4t/zephyr/zephyr.elf 4 models/qwen3-0.6b-q8_0.asmbin
 ```
 
 Inside Zephyr Shell:
@@ -105,7 +103,14 @@ llm-zephyr:~$ llm chat "What is my favorite number?"
 llm-zephyr:~$ llm clear
 ```
 
-Available Shell commands: `llm start [threads]`, `llm chat <text>`, `llm prompt <text>`, `llm clear`, `llm think [0|1]`, `llm threads [n]`, `llm info`, `llm bench [tokens]`, `llm sweep`.
+Available Shell commands: `llm start [threads]`, `llm chat "<text>"`, `llm prompt "<text>"`, `llm clear`, `llm think [0|1]`, `llm threads [n]`, `llm info`, `llm bench [tokens]`, `llm sweep`.
+
+## References
+
+- [`alesha-pro/llm.asm`](https://github.com/alesha-pro/llm.asm) — Original x86-64 assembly Qwen3-0.6B inference engine, `.asmbin` v2 Q8_0 weight/tokenizer format, weight exporter (`scripts/export_weights.py`), and NumPy parity reference (`scripts/verify_ref.py`).
+- [`zephyrproject-rtos/zephyr`](https://github.com/zephyrproject-rtos/zephyr) — Zephyr RTOS (`v4.5.0-rc2`), ARM64 SMP kernel, MMU, and Shell subsystem.
+- [`Qwen/Qwen3-0.6B`](https://huggingface.co/Qwen/Qwen3-0.6B) — Qwen3-0.6B model architecture, weights, and ChatML tokenizer/template.
+- [`ggml-org/llama.cpp`](https://github.com/ggml-org/llama.cpp) — Reference baseline (`llama-bench` and `llama-cli` `b12843`) used for identical 4-vCPU ARM64 HVF benchmarking and side-by-side comparison.
 
 ## License
 
