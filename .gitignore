@@ -1,0 +1,15 @@
+build/
+build-*/
+.cache/
+scratch/
+models/
+upstream_ref/
+.DS_Store
+*.elf
+*.bin
+*.gguf
+*.asmbin
+*.qcow2
+*.fd
+__pycache__/
+*.pyc

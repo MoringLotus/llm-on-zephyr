@@ -1,0 +1,41 @@
+source "Kconfig.zephyr"
+
+menu "LLM ARM64 Zephyr Engine"
+
+config LLM_MODEL_PHYS_ADDR
+	hex "Physical address where .asmbin weights are preloaded"
+	default 0x90000000
+
+config LLM_MODEL_MAX_SIZE
+	hex "Maximum reserved size of model region"
+	default 0x30000000
+
+config LLM_ARENA_PHYS_ADDR
+	hex "Physical address of KV-cache and scratch arena"
+	default 0x48000000
+
+config LLM_ARENA_MAX_SIZE
+	hex "Maximum reserved size of arena region"
+	default 0x48000000
+
+config LLM_DEFAULT_CTX
+	int "Default maximum KV-cache context length"
+	default 2048
+
+config LLM_AUTO_LOAD
+	bool "Initialize model automatically before entering Shell"
+	default n
+
+config LLM_AUTO_BENCH
+	bool "Run benchmark automatically at boot and power off"
+	default n
+
+config LLM_SME_PREFILL
+	bool "Use SME2 for batched prefill when supported"
+	default y
+
+config LLM_BENCH_TOKENS
+	int "Number of generated tokens in auto-benchmark"
+	default 64
+
+endmenu
