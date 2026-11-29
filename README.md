@@ -1,95 +1,101 @@
-# llm-on-zephyr
+<div align="center">
 
-Out-of-tree Zephyr RTOS ARM64 SMP application running **Qwen3-0.6B (Q8_0)** inference with hand-tuned AArch64 **NEON `SDOT`** and **SME2 `SMOPA`** kernels, interactive Zephyr Shell chat, and zero modifications to upstream Zephyr.
+<h1>llm-on-zephyr</h1>
 
-## Architecture
+<p><strong>Out-of-tree Zephyr RTOS ARM64 SMP inference engine for Qwen3-0.6B (Q8_0)</strong><br/>
+Hand-tuned AArch64 <code>NEON SDOT</code> &amp; <code>SME2 SMOPA</code> kernels · Zero upstream Zephyr modifications</p>
+
+<p>
+  <img src="https://img.shields.io/badge/Zephyr_RTOS-v4.5.0--rc2-7829D2?style=flat-square&logo=zephyr&logoColor=white" alt="Zephyr RTOS" />
+  <img src="https://img.shields.io/badge/Arch-ARM64_NEON_%2B_SME2-0091BD?style=flat-square&logo=arm&logoColor=white" alt="ARM64 NEON + SME2" />
+  <img src="https://img.shields.io/badge/Model-Qwen3--0.6B_Q8__0-10B981?style=flat-square" alt="Qwen3-0.6B Q8_0" />
+  <img src="https://img.shields.io/badge/Decode-226_tok%2Fs_(1.55x_vs_llama.cpp)-22C55E?style=flat-square" alt="Decode Throughput" />
+  <img src="https://img.shields.io/badge/License-Apache--2.0-blue?style=flat-square" alt="Apache-2.0" />
+</p>
+
+<p>
+  <a href="#-benchmarks">Benchmarks</a> ·
+  <a href="#-architecture">Architecture</a> ·
+  <a href="#-quick-start">Quick Start</a> ·
+  <a href="#-references">References</a>
+</p>
+
+<br/>
+
+<img src="assets/demo.gif" alt="Zephyr RTOS ARM64 HVF vs Debian Linux llama.cpp ARM64 HVF (4 vCPU)" width="100%" />
+
+<sub>Real-time 1.0x capture · Identical 4 vCPU / 2 GiB QEMU ARM64 HVF · Apple M5 Pro · Full HD MP4: <a href="demo_zephyr_vs_llama_4core.mp4">demo_zephyr_vs_llama_4core.mp4</a></sub>
+
+</div>
+
+---
+
+## ✨ Highlights
+
+- **⚡ RTOS-Native Execution**: 1:1 CPU-pinned `K_PRIO_COOP` workers, whole-burst EL1 IRQ shielding (`arch_irq_lock`), tickless kernel, polling UART Shell, and 2 MiB block MMU regions — **~2 ms cold boot**, **~68 ms model load**, zero `malloc`.
+- **🔥 Hand-Tuned AArch64 Kernels**: Parallel 4-core Q8_0 weight repacking (4-row interleaved, transposed FP16 scales) for single-stream `NEON SDOT` decode, plus hybrid **2× `SME2 SMOPA` + 2× `NEON`** batched prefill.
+- **🧩 Deep Operator Fusion**: Fused `qkv + QK-norm + RoPE + KV + GQA`, `gate_up + SiLU + quant`, worker-side residual add, parallel vocab `argmax`, and barrier-wait L2 prefetch (`141 → 113` dispatches/token).
+- **📦 Freestanding `west` App**: Standard out-of-tree Zephyr manifest application (`west.yml`) with zero edits to upstream `zephyr/`.
+
+---
+
+## 📊 Benchmarks
+
+Tested on **Apple M5 Pro** inside the exact same **4 vCPU / 2 GiB QEMU ARM64 HVF** boundary (`-machine virt,gic-version=3 -accel hvf -cpu host -smp 4 -m 2G`, `Qwen3-0.6B Q8_0`, greedy `--temp 0`, thinking off).
+
+### 1. Throughput (`pp34` / `tg64`, 5× Alternated `Z-L-L-Z-Z-L-L-Z-Z-L`)
+
+| Engine (4 vCPU ARM64 HVF) | Cold Boot + Load | `pp34` Median / Peak | `tg64` Median / Peak |
+|---|---:|---:|---:|
+| Debian 13 Linux + `llama-bench` (`b12843`) | ~7 s + ~1.3 s | **798.54** / 798.87 t/s | 132.31 / 211.39 t/s |
+| **Zephyr RTOS (`NEON SDOT + SME2`)** | **~2 ms + ~68 ms** | 667.86 / 679.07 t/s | **163.60** / **229.50 t/s** |
+
+> Decode leads by **+23.6% (`1.24×`)** on 5-run alternated median (**+29%** under quiet steady load), peaking at **229.50 tok/s** (`143–145 GB/s` whole-token effective bandwidth — ~100% of the 4-vCPU HVF sequential read ceiling).
+
+### 2. Live 4-Turn Interactive Chat (1.0× Real-Time Recording)
+
+| Prompt (Identical on Both Sides) | Zephyr RTOS HVF | Linux `llama-cli` HVF | Speedup |
+|---|---:|---:|---:|
+| Model load | **0.34 s** | 1.28 s | **3.8×** |
+| `Explain how a CPU cache works in 3 concise sentences.` | **191.5 t/s** | 129.4 t/s | **1.48×** |
+| `My favorite number is 42. Reply with OK.` | **249.9 t/s** | 160.8 t/s | **1.55×** |
+| `What is my favorite number?` | **244.7 t/s** | 152.6 t/s | **1.60×** |
+| `Explain RTOS in 2 concise Chinese sentences.` | **218.6 t/s** | 141.5 t/s | **1.54×** |
+| **4-Turn Average Decode** | **226.2 t/s** | **146.1 t/s** | **1.55× (+54.8%)** |
+
+---
+
+## 🧱 Architecture
 
 ```mermaid
 flowchart LR
-    U[Zephyr Shell UART Polling] --> M[main.c Chat & Bench]
-    M --> T[tokenizer.c Byte-level BPE]
-    M --> E[transformer.c Qwen3-0.6B]
-    E --> TP[tp_zephyr.c 1:1 Pinned COOP SMP Pool + EL1 IRQ Shield]
-    TP --> K1[kernels_arm64.S Packed 4-Row NEON SDOT]
-    TP --> K2[sme_arm64.S Hybrid SME2 SMOPA Prefill]
-    K1 --> MEM[2 MiB Block MMU Identity-Mapped Weights & Arena]
-    K2 --> MEM
+    S[Zephyr Shell · Polling UART] --> M[main.c]
+    M --> BPE[tokenizer.c · Byte BPE]
+    M --> T[transformer.c · Qwen3-0.6B]
+    T --> TP[tp_zephyr.c · 1:1 Pinned COOP SMP + EL1 IRQ Shield]
+    TP --> N[kernels_arm64.S · Packed NEON SDOT]
+    TP --> SM[sme_arm64.S · Hybrid SME2 SMOPA]
+    N --> MEM[2 MiB Block MMU · Weights & KV Arena]
+    SM --> MEM
 ```
 
-Key design highlights:
-- **Zero upstream Zephyr edits**: freestanding T2 `west` manifest application (`west.yml`), using `-Wl,--wrap=z_arm64_el_highest_init` to avoid `CNTFRQ_EL0` write traps under Apple Silicon HVF.
-- **Zephyr RTOS real-time execution**:
-  - 1:1 CPU-pinned cooperative worker threads (`K_PRIO_COOP(2)`, `CONFIG_SCHED_CPU_MASK_PIN_ONLY=y`, `CONFIG_TIMESLICING=n`, `CONFIG_TICKLESS_KERNEL=y`).
-  - Whole-burst EL1 IRQ shielding (`arch_irq_lock`) during active inference windows, released between tokens for responsive UART Shell I/O.
-  - Polling UART Shell (`CONFIG_SHELL_BACKEND_SERIAL_API_POLLING=y`) to eliminate TX interrupt overhead while streaming tokens.
-  - Static 2 MiB L2 block MMU regions (`arena_mem`, `model_mem`) with zero dynamic allocation (`malloc`-free) and ~2 ms cold boot.
-- **AArch64 NEON + SME2 microkernels**:
-  - Parallel 4-core Q8_0 weight repacking at `llm start` (~68 ms) into 4-row interleaved blocks with transposed FP16 scales for single sequential stream access.
-  - Decode operator fusion (`qkv + QK-norm + RoPE + KV write + GQA`, `gate_up + SiLU + Q8_0 quant`, in-place worker residual add, parallel vocab chunk argmax) reducing dispatches from 141 to 113 per token, plus next-matrix 1 MiB L2 prefetch during barrier waits.
-  - Hybrid batched prefill (up to 16 tokens/batch): 2 threads on SME2 `SMOPA` (8 rows x 16 tokens) + 2 threads on 4-token NEON `SDOT`, bit-exact with single-token decode.
+---
 
-## Benchmarks (Apple M5 Pro, Identical 4 vCPU / 2 GiB QEMU ARM64 HVF)
-
-Both engines run inside the exact same QEMU virtualization boundary (`qemu-system-aarch64 -machine virt,gic-version=3 -accel hvf -cpu host -smp 4 -m 2G` under `taskpolicy -a -t 0 -l 0`) on **Qwen3-0.6B Q8_0** (greedy decoding, `--temp 0`, thinking disabled).
-
-### Throughput Benchmark (`pp34` / `tg64`, 5x Strictly Alternated `Z-L-L-Z-Z-L-L-Z-Z-L`, 4 vCPU)
-
-Measured with a 2.5 s cool-down interval before each run and matching host `vm.loadavg` (`3.2–4.3` in steady state; AC power, `powermode=1`). Both engines observe the same macOS host bimodal power state (sustained vs fast burst).
-
-| Engine (4 vCPU QEMU ARM64 HVF) | Cold Boot + Load | `pp34` Median / Peak (tok/s) | `tg64` Median / Peak (tok/s) |
-|---|---:|---:|---:|
-| **Debian 13 Linux + `llama-bench` (`b12843`, CPU)** | ~7 s + ~1.3 s | **798.54** / 798.87 | 132.31 / 211.39 |
-| **Zephyr RTOS (`NEON SDOT + SME2`)** | **~2 ms + ~68 ms** | 667.86 / 679.07 | **163.60** / **229.50** |
-
-- **Decode (`tg64`)**: Zephyr outperforms Linux `llama-bench` by **+23.6% (`1.24x`)** on 5-run alternated median (`163.60` vs `132.31 tok/s`; **+29%** in steady quiet load `163.6–175.1` vs `131.4–134.4 tok/s`), and reaches **229.50 tok/s** (`143–145 GB/s` whole-token effective bandwidth, saturating the 4-vCPU HVF sequential read ceiling) vs `211.39 tok/s` in host fast-burst mode.
-- **Prefill (`pp34`)**: Hybrid 2x SME2 + 2x NEON prefill reaches `667.86–679.07 tok/s` (**3.8x** faster than initial single-token prefill), preserving bit-exact 4-partial FP32 accumulation parity with decode, while `llama-bench b12843` reaches `798.54 tok/s`.
-
-### Live 4-Turn Interactive Chat Comparison (`demo_zephyr_vs_llama_4core.mp4`)
-
-| Turn | Zephyr RTOS HVF (4 vCPU) | Debian Linux `llama-cli` HVF (4 vCPU) | Speedup |
-|---|---:|---:|---:|
-| Model Load | 0.34 s (incl. QEMU + 2.24 ms boot + 68.4 ms load) | 1.28 s (excl. Linux boot) | 3.8x |
-| Turn 1 (English, 3 sentences) | **191.5 t/s** (0.33 s) | 129.4 t/s (0.57 s) | **1.48x** |
-| Turn 2 (Multi-turn set `42`) | **249.9 t/s** (0.07 s) | 160.8 t/s (0.15 s) | **1.55x** |
-| Turn 3 (Multi-turn recall `42`) | **244.7 t/s** (0.08 s) | 152.6 t/s (0.11 s) | **1.60x** |
-| Turn 4 (Chinese RTOS explanation) | **218.6 t/s** (0.17 s) | 141.5 t/s (0.39 s) | **1.54x** |
-| **4-Turn Avg Decode** | **226.2 t/s** | **146.1 t/s** | **1.55x (+54.8%)** |
-
-See [demo_zephyr_vs_llama_4core.mp4](demo_zephyr_vs_llama_4core.mp4) for the real-time 1.0x side-by-side terminal recording.
-
-## Quick Start
-
-### 1. Initialize Workspace with `west`
+## 🚀 Quick Start
 
 ```bash
+# 1. Initialize workspace with west
 west init -m https://github.com/zevorn/llm-on-zephyr --mr main zephyr-llm-ws
-cd zephyr-llm-ws
-west update
-```
+cd zephyr-llm-ws && west update
 
-### 2. Prepare Model Weights (`.asmbin` v2)
+# 2. Place exported Qwen3-0.6B .asmbin v2 at models/qwen3-0.6b-q8_0.asmbin
+#    (exported via alesha-pro/llm.asm scripts/export_weights.py --scale-dtype fp16)
 
-Export `Qwen/Qwen3-0.6B` to `.asmbin` v2 using [`alesha-pro/llm.asm`](https://github.com/alesha-pro/llm.asm) (`scripts/export_weights.py`) and place it at `models/qwen3-0.6b-q8_0.asmbin`.
-
-### 3. Build
-
-Interactive 4-core Zephyr Shell:
-
-```bash
+# 3. Build 4-core interactive Shell ELF
 west build -s llm-on-zephyr -b qemu_cortex_a53/qemu_cortex_a53/smp -d build-4t -- \
   -DCONFIG_MP_MAX_NUM_CPUS=4 -DCONFIG_LLM_AUTO_BENCH=n
-```
 
-Automated parity + `pp34`/`tg64` sweep + per-stage profiler:
-
-```bash
-west build -s llm-on-zephyr -b qemu_cortex_a53/qemu_cortex_a53/smp -d build-4t-bench -- \
-  -DCONFIG_MP_MAX_NUM_CPUS=4 -DCONFIG_LLM_AUTO_BENCH=y
-```
-
-### 4. Run on macOS QEMU ARM64 HVF
-
-```bash
+# 4. Run on macOS QEMU ARM64 HVF
 ./llm-on-zephyr/scripts/run_hvf.sh build-4t/zephyr/zephyr.elf 4 models/qwen3-0.6b-q8_0.asmbin
 ```
 
@@ -98,20 +104,33 @@ Inside Zephyr Shell:
 ```text
 llm-zephyr:~$ llm start
 llm-zephyr:~$ llm chat "Explain how a CPU cache works in 3 concise sentences."
-llm-zephyr:~$ llm chat "My favorite number is 42. Reply with OK."
-llm-zephyr:~$ llm chat "What is my favorite number?"
 llm-zephyr:~$ llm clear
 ```
 
-Available Shell commands: `llm start [threads]`, `llm chat "<text>"`, `llm prompt "<text>"`, `llm clear`, `llm think [0|1]`, `llm threads [n]`, `llm info`, `llm bench [tokens]`, `llm sweep`.
+<details>
+<summary>All Shell Commands &amp; Auto-Bench Build</summary>
 
-## References
+- Commands: `llm start [threads]`, `llm chat "<text>"`, `llm prompt "<text>"`, `llm clear`, `llm think [0|1]`, `llm threads [n]`, `llm info`, `llm bench [tokens]`, `llm sweep`.
+- Auto-bench ELF (`pp34`/`tg64` sweep + per-stage cycle profiler + parity check):
 
-- [`alesha-pro/llm.asm`](https://github.com/alesha-pro/llm.asm) — Original x86-64 assembly Qwen3-0.6B inference engine, `.asmbin` v2 Q8_0 weight/tokenizer format, weight exporter (`scripts/export_weights.py`), and NumPy parity reference (`scripts/verify_ref.py`).
+```bash
+west build -s llm-on-zephyr -b qemu_cortex_a53/qemu_cortex_a53/smp -d build-4t-bench -- \
+  -DCONFIG_MP_MAX_NUM_CPUS=4 -DCONFIG_LLM_AUTO_BENCH=y
+```
+
+</details>
+
+---
+
+## 📚 References
+
+- [`alesha-pro/llm.asm`](https://github.com/alesha-pro/llm.asm) — Original x86-64 assembly Qwen3-0.6B engine, `.asmbin` v2 format, `export_weights.py`, and `verify_ref.py`.
 - [`zephyrproject-rtos/zephyr`](https://github.com/zephyrproject-rtos/zephyr) — Zephyr RTOS (`v4.5.0-rc2`), ARM64 SMP kernel, MMU, and Shell subsystem.
-- [`Qwen/Qwen3-0.6B`](https://huggingface.co/Qwen/Qwen3-0.6B) — Qwen3-0.6B model architecture, weights, and ChatML tokenizer/template.
-- [`ggml-org/llama.cpp`](https://github.com/ggml-org/llama.cpp) — Reference baseline (`llama-bench` and `llama-cli` `b12843`) used for identical 4-vCPU ARM64 HVF benchmarking and side-by-side comparison.
+- [`Qwen/Qwen3-0.6B`](https://huggingface.co/Qwen/Qwen3-0.6B) — Qwen3-0.6B model architecture, weights, and ChatML tokenizer.
+- [`ggml-org/llama.cpp`](https://github.com/ggml-org/llama.cpp) — Reference baseline (`b12843`) used for identical 4-vCPU ARM64 HVF comparison.
 
-## License
+---
 
-Apache-2.0. See [LICENSE](LICENSE).
+## 📄 License
+
+[Apache-2.0](LICENSE)
